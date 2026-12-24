@@ -1,0 +1,19 @@
+<!-- A note card holding a [[ ]] link. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFD166"
+        android:pathData="M36,30H72a5,5 0,0 1,5 5V63L63,78H36a5,5 0,0 1,-5 -5V35a5,5 0,0 1,5 -5z" />
+    <path
+        android:fillColor="#E0A82E"
+        android:pathData="M77,63L63,78V68a5,5 0,0 1,5 -5z" />
+    <path
+        android:pathData="M43,44H39V60H43M50,44H46V60H50M58,44H62V60H58M65,44H69V60H65"
+        android:strokeWidth="2.6"
+        android:strokeColor="#2B3A67"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

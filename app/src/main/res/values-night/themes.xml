@@ -1,0 +1,6 @@
+<resources>
+    <color name="window_background">#FF17181C</color>
+    <style name="Theme.KeepPlus" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>
