@@ -9,6 +9,8 @@ lifecycle = "2.9.1"
 navigation = "2.9.0"
 room = "2.7.2"
 coroutines = "1.10.2"
+coil = "3.2.0"
+work = "2.10.2"
 junit = "4.13.2"
 robolectric = "4.15.1"
 androidxTest = "1.6.1"
@@ -22,6 +24,8 @@ androidx-navigation-compose = { module = "androidx.navigation:navigation-compose
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-material3 = { module = "androidx.compose.material3:material3" }

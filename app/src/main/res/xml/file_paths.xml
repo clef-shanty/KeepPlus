@@ -1,0 +1,5 @@
+<paths>
+    <files-path name="attachments" path="attachments/" />
+    <cache-path name="share" path="share/" />
+    <cache-path name="camera" path="camera/" />
+</paths>

@@ -39,12 +39,17 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RestoreFromTrash
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.DrawerValue
@@ -75,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -83,16 +89,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.keepplus.app.data.AttachmentStore
+import com.keepplus.app.data.Folder
 import com.keepplus.app.data.Label
+import com.keepplus.app.data.MediaKind
 import com.keepplus.app.data.NoteRepository
-import com.keepplus.app.data.NoteWithLabels
+import com.keepplus.app.data.FullNote
 import com.keepplus.app.text.Checklist
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(vm: HomeViewModel, onOpen: (id: Long, isNew: Boolean) -> Unit) {
+fun HomeScreen(vm: HomeViewModel, onOpen: (id: Long, isNew: Boolean) -> Unit, onOpenSync: () -> Unit) {
     val visible by vm.visible.collectAsStateWithLifecycle()
     val labels by vm.labels.collectAsStateWithLifecycle()
+    val folders by vm.folders.collectAsStateWithLifecycle()
     val index by vm.titleIndex.collectAsStateWithLifecycle()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -122,6 +132,8 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (id: Long, isNew: Boolean) -> Unit) {
             Drawer(
                 section = vm.section,
                 labels = labels,
+                shared = folders.filter { it.shared },
+                onOpenSync = { onOpenSync(); scope.launch { drawer.close() } },
                 onShow = { vm.show(it); scope.launch { drawer.close() } },
                 onEditLabels = { editLabels = true; scope.launch { drawer.close() } },
             )
@@ -135,7 +147,9 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (id: Long, isNew: Boolean) -> Unit) {
                         onQuery = { vm.query = it },
                         hint = when (val s = vm.section) {
                             Section.Notes -> "Search your notes"
+                            Section.Reminders -> "Search reminders"
                             Section.Archive -> "Search archive"
+                            is Section.Shared -> "Search ${folders.firstOrNull { it.id == s.folderId }?.name.orEmpty()}"
                             Section.Trash -> "Search trash"
                             is Section.Labelled -> "Search ${labels.firstOrNull { it.id == s.id }?.name.orEmpty()}"
                         },
@@ -173,6 +187,8 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (id: Long, isNew: Boolean) -> Unit) {
                     grid = grid,
                     selected = vm.selected,
                     titles = index.keys,
+                    sharedNames = folders.filter { it.shared }.associate { it.id to it.name },
+                    files = vm.repository.attachments,
                     padding = padding,
                     onClick = { if (vm.selected.isEmpty()) onOpen(it, false) else vm.toggle(it) },
                     onLongClick = vm::toggle,
@@ -241,7 +257,7 @@ private fun SearchBar(
 @Composable
 private fun SelectionBar(
     vm: HomeViewModel,
-    notes: List<NoteWithLabels>,
+    notes: List<FullNote>,
     onPickColor: () -> Unit,
     onDeleteForever: () -> Unit,
 ) {
@@ -272,7 +288,14 @@ private fun SelectionBar(
 }
 
 @Composable
-private fun Drawer(section: Section, labels: List<Label>, onShow: (Section) -> Unit, onEditLabels: () -> Unit) {
+private fun Drawer(
+    section: Section,
+    labels: List<Label>,
+    shared: List<Folder>,
+    onShow: (Section) -> Unit,
+    onEditLabels: () -> Unit,
+    onOpenSync: () -> Unit,
+) {
     ModalDrawerSheet {
         @Composable
         fun entry(icon: ImageVector, name: String, selected: Boolean, onClick: () -> Unit) = NavigationDrawerItem(
@@ -286,7 +309,12 @@ private fun Drawer(section: Section, labels: List<Label>, onShow: (Section) -> U
             item {
                 Text("KeepPlus", Modifier.padding(horizontal = 28.dp, vertical = 16.dp), style = MaterialTheme.typography.titleLarge)
                 entry(Icons.Outlined.Lightbulb, "Notes", section == Section.Notes) { onShow(Section.Notes) }
+                entry(Icons.Outlined.Notifications, "Reminders", section == Section.Reminders) { onShow(Section.Reminders) }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            }
+            items(shared, key = { "folder ${it.id}" }) { folder ->
+                val target = Section.Shared(folder.id)
+                entry(Icons.Outlined.FolderShared, folder.name, section == target) { onShow(target) }
             }
             items(labels, key = { it.id }) { label ->
                 val target = Section.Labelled(label.id)
@@ -297,6 +325,8 @@ private fun Drawer(section: Section, labels: List<Label>, onShow: (Section) -> U
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 entry(Icons.Outlined.Archive, "Archive", section == Section.Archive) { onShow(Section.Archive) }
                 entry(Icons.Outlined.Delete, "Trash", section == Section.Trash) { onShow(Section.Trash) }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                entry(Icons.Outlined.Sync, "Sync and backup", false, onOpenSync)
             }
         }
     }
@@ -310,6 +340,8 @@ private fun EmptyState(section: Section, searching: Boolean, modifier: Modifier)
                 searching -> "No matching notes"
                 section == Section.Archive -> "Archived notes appear here"
                 section == Section.Trash -> "Trash is empty. Deleted notes stay here for ${NoteRepository.TRASH_DAYS} days."
+                section == Section.Reminders -> "Notes with reminders appear here"
+                section is Section.Shared -> "No notes in this shared folder yet.\nOpen a note and choose Share to add it."
                 section is Section.Labelled -> "No notes with this label yet"
                 else -> "Notes you add appear here.\nType [[ in a note to link it to another."
             },
@@ -321,17 +353,19 @@ private fun EmptyState(section: Section, searching: Boolean, modifier: Modifier)
 
 @Composable
 private fun NoteGrid(
-    notes: List<NoteWithLabels>,
+    notes: List<FullNote>,
     splitPinned: Boolean,
     grid: Boolean,
     selected: Set<Long>,
     titles: Set<String>,
+    sharedNames: Map<Long, String>,
+    files: AttachmentStore,
     padding: PaddingValues,
     onClick: (Long) -> Unit,
     onLongClick: (Long) -> Unit,
 ) {
-    fun LazyStaggeredGridScope.cards(list: List<NoteWithLabels>) = items(list, key = { it.note.id }) { note ->
-        NoteCard(note, note.note.id in selected, titles, { onClick(note.note.id) }, { onLongClick(note.note.id) })
+    fun LazyStaggeredGridScope.cards(list: List<FullNote>) = items(list, key = { it.note.id }) { note ->
+        NoteCard(note, note.note.id in selected, titles, sharedNames[note.note.folderId], files, { onClick(note.note.id) }, { onLongClick(note.note.id) })
     }
 
     fun LazyStaggeredGridScope.heading(text: String) = item(key = text, span = StaggeredGridItemSpan.FullLine) {
@@ -368,9 +402,11 @@ private fun NoteGrid(
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun NoteCard(
-    item: NoteWithLabels,
+    item: FullNote,
     isSelected: Boolean,
     titles: Set<String>,
+    sharedWith: String?,
+    files: AttachmentStore,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -389,10 +425,13 @@ private fun NoteCard(
         Column(
             Modifier.fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Select")
-                .semantics { selected = isSelected }
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .semantics { selected = isSelected },
         ) {
+            val pictures = item.attachments.filter { it.kind != MediaKind.Audio }
+            pictures.firstOrNull()?.let {
+                AttachmentPicture(it, files, Modifier.fillMaxWidth().heightIn(max = 220.dp), ContentScale.Crop)
+            }
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (note.title.isNotBlank()) {
                 Text(
                     note.title, maxLines = 4, overflow = TextOverflow.Ellipsis,
@@ -407,11 +446,19 @@ private fun NoteCard(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            if (item.labels.isNotEmpty()) {
+            val voices = item.attachments.size - pictures.size
+            if (note.reminderAt != null || sharedWith != null || pictures.size > 1 || voices > 0 || item.labels.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) { item.labels.forEach { LabelTag(it.name) } }
+                ) {
+                    note.reminderAt?.let { ReminderTag(it, note.reminderRepeat) }
+                    if (sharedWith != null) LabelTag(sharedWith, Icons.Outlined.FolderShared)
+                    if (pictures.size > 1) LabelTag("${pictures.size}", Icons.Outlined.Image)
+                    if (voices > 0) LabelTag("$voices", Icons.Outlined.Mic)
+                    item.labels.forEach { LabelTag(it.name) }
+                }
+            }
             }
         }
     }

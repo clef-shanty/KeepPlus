@@ -1,5 +1,7 @@
 package com.keepplus.app.ui
 
+import android.content.Context
+import android.text.format.DateUtils
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,14 +44,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.keepplus.app.data.Label
 import com.keepplus.app.data.NoteColor
 import com.keepplus.app.data.NoteRepository
+import com.keepplus.app.data.Repeat
+import kotlin.math.abs
 
 @Composable
 fun BarButton(icon: ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
@@ -56,18 +63,36 @@ fun BarButton(icon: ImageVector, description: String, enabled: Boolean = true, o
 }
 
 @Composable
-fun LabelTag(name: String) {
+fun LabelTag(name: String, icon: ImageVector? = null, struck: Boolean = false) {
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f),
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Text(
-            name, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) Icon(icon, null, Modifier.padding(end = 4.dp).size(14.dp))
+            Text(
+                name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textDecoration = if (struck) TextDecoration.LineThrough else null,
+            )
+        }
     }
 }
+
+/** Struck through once a one-off reminder has passed. */
+@Composable
+fun ReminderTag(at: Long, repeat: Repeat) = LabelTag(
+    formatTime(LocalContext.current, at) + if (repeat == Repeat.None) "" else ", ${repeat.name.lowercase()}",
+    Icons.Outlined.Notifications,
+    struck = repeat == Repeat.None && at < System.currentTimeMillis(),
+)
+
+fun formatTime(context: Context, at: Long): String = DateUtils.formatDateTime(
+    context, at,
+    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL or
+        // The year only matters when the date is far off.
+        if (abs(at - System.currentTimeMillis()) < 300 * DateUtils.DAY_IN_MILLIS) DateUtils.FORMAT_NO_YEAR else 0,
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable

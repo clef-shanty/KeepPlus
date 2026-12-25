@@ -1,0 +1,7 @@
+<!-- Attachments would push the cloud backup past Android's 25 MB limit, and then nothing is backed up. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="attachments/" />
+    </cloud-backup>
+    <device-transfer />
+</data-extraction-rules>

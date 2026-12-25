@@ -1,12 +1,17 @@
 package com.keepplus.app
 
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -16,15 +21,20 @@ import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import com.keepplus.app.data.Note
 import com.keepplus.app.data.NoteColor
 import com.keepplus.app.data.NoteText
+import com.keepplus.app.data.Repeat
+import com.keepplus.app.text.Drawing
+import com.keepplus.app.text.PenStroke
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -166,6 +176,81 @@ class AppTest {
         ui.onNode(hasText("Undo") and hasClickAction()).performClick()
         until { note("Bin me")?.trashedAt == null }
         untilShown("Bin me")
+    }
+
+    @Test fun drawingIsSavedAndCanBeEditedAgain() {
+        add("Sketch", "")
+        untilShown("Sketch")
+        ui.onNodeWithText("Sketch").performClick()
+        untilShown("Edited", part = true)
+        button("Add to note").performClick()
+        untilShown("Drawing")
+        ui.onNodeWithText("Drawing").performClick()
+        until { ui.onAllNodesWithContentDescription("Drawing area").fetchSemanticsNodes().isNotEmpty() }
+        fun line(fromX: Float, toX: Float, y: Float) = button("Drawing area").performTouchInput {
+            swipe(Offset(width * fromX, height * y), Offset(width * toX, height * y))
+        }
+        line(0.2f, 0.8f, 0.3f)
+        line(0.2f, 0.8f, 0.6f)
+        ui.onNodeWithText("Eraser").performClick()
+        button("Drawing area").performTouchInput { swipe(Offset(width * .5f, height * .5f), Offset(width * .5f, height * .7f)) }
+        button("Save drawing").performClick()
+        fun drawing() = repo.notes.value!!.first { it.note.title == "Sketch" }.attachments.singleOrNull()
+            ?.let { Drawing.parse(repo.attachments.file(it.file).readText()) }
+        until { drawing() != null }
+        assertEquals(1, drawing()!!.strokes.size)
+        until { ui.onAllNodesWithContentDescription("Drawing").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Drawing").performClick()
+        until { ui.onAllNodesWithContentDescription("Drawing area").fetchSemanticsNodes().isNotEmpty() }
+        line(0.2f, 0.8f, 0.8f)
+        button("Save drawing").performClick()
+        until { drawing()?.strokes?.size == 2 }
+    }
+
+    @Test fun reminderShowsNotificationOnce() {
+        val id = add("Call home", "About [[Lisbon trip]]")
+        shadowOf(ui.activity.application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val shown = shadowOf(ui.activity.getSystemService(NotificationManager::class.java))
+        repo.setReminder(id, System.currentTimeMillis() - 1000, Repeat.None)
+        until { shown.allNotifications.size == 1 }
+        until { note("Call home")!!.let { it.reminderNotified == it.reminderAt } }
+        shown.setNotificationsEnabled(true)
+        ui.activity.getSystemService(NotificationManager::class.java).cancelAll()
+        runBlocking { (ui.activity.application as KeepPlusApp).reminders.refresh() }
+        assertEquals(0, shown.allNotifications.size)
+
+        val later = System.currentTimeMillis() + 3_600_000
+        repo.setReminder(id, later, Repeat.Daily)
+        val alarms = shadowOf(ui.activity.getSystemService(AlarmManager::class.java))
+        until { alarms.scheduledAlarms.any { it.triggerAtMs == later } }
+    }
+
+    @Test fun newScreens() {
+        sample()
+        val id = note("Lisbon trip")!!.id
+        val points = (0..60).flatMap { listOf(150 + it * 11, (250 + 120 * kotlin.math.sin(it / 6.0)).toInt()) }
+        repo.saveDrawing(id, Drawing(1000, 450, listOf(PenStroke(0xFF1976D2.toInt(), 18, points))).toSvg(), null)
+        repo.setReminder(id, System.currentTimeMillis() + 86_400_000, Repeat.Weekly)
+        until { repo.notes.value!!.first { it.note.id == id }.let { it.attachments.isNotEmpty() && it.note.reminderAt != null } }
+        until { ui.onAllNodesWithContentDescription("Drawing").fetchSemanticsNodes().isNotEmpty() }
+        shot("home-media")
+        ui.onNodeWithText("Lisbon trip").performClick()
+        untilShown("Linked from 2 notes")
+        Thread.sleep(300)
+        shot("note-media")
+        button("Reminder").performClick()
+        untilShown("Tomorrow morning")
+        ui.onNodeWithText("Cancel").performClick()
+        button("Share").performClick()
+        untilShown("Only me")
+        ui.onNodeWithText("Done").performClick()
+        button("Back").performClick()
+        untilShown("Pinned")
+        button("Open menu").performClick()
+        shot("drawer")
+        ui.onNodeWithText("Sync and backup").performClick()
+        untilShown("Your devices")
+        shot("sync")
     }
 
     @Test fun searchFindsBodyText() {

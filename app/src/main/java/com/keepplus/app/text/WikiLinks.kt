@@ -25,7 +25,8 @@ class RenderedText(
 }
 
 object WikiLinks {
-    private val LINK = Regex("\\[\\[([^\\[\\]|\\n]+)(?:\\|([^\\[\\]\\n]*))?\\]\\]")
+    /** `![[file]]` embeds a file and is not a link. */
+    private val LINK = Regex("(?<!!)\\[\\[([^\\[\\]|\\n]+)(?:\\|([^\\[\\]\\n]*))?\\]\\]")
     private val RESERVED = Regex("[\\[\\]|\\s]+")
 
     fun find(text: String): List<WikiLink> = LINK.findAll(text)

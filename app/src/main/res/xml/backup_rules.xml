@@ -1,0 +1,4 @@
+<!-- Attachments would push the backup past Android's 25 MB limit, and then nothing is backed up. -->
+<full-backup-content>
+    <exclude domain="file" path="attachments/" />
+</full-backup-content>

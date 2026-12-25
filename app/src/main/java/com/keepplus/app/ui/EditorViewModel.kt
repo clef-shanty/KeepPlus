@@ -8,10 +8,12 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.keepplus.app.data.Attachment
+import com.keepplus.app.data.MediaKind
 import com.keepplus.app.data.Note
 import com.keepplus.app.data.NoteRepository
 import com.keepplus.app.data.NoteText
-import com.keepplus.app.data.NoteWithLabels
+import com.keepplus.app.data.FullNote
 import com.keepplus.app.text.Checklist
 import com.keepplus.app.text.LinkQuery
 import com.keepplus.app.text.WikiLink
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.InputStream
 
 data class EditorItem(val id: Long, val checked: Boolean, val value: TextFieldValue)
 
@@ -57,12 +60,13 @@ class EditorViewModel(
     private var nextItemId = 1L
     private var lastSaved: NoteText? = null
     private var opening = false
+    private var visible by mutableStateOf(true)
 
     /** The title other notes' links currently use for this note. */
     private var linkedTitle = ""
 
     /** Pin, colour, labels and so on. Text comes from the fields above. */
-    val note: StateFlow<NoteWithLabels?> = repository.notes
+    val note: StateFlow<FullNote?> = repository.notes
         .map { all -> all?.firstOrNull { it.note.id == id } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -83,17 +87,26 @@ class EditorViewModel(
     init {
         viewModelScope.launch {
             val saved = repository.note(id) ?: return@launch
-            title = saved.title
-            linkedTitle = saved.title
-            isChecklist = saved.isChecklist
-            if (isChecklist) items = Checklist.decode(saved.body).map(::newItem)
-            else body = TextFieldValue(saved.body, TextRange(saved.body.length))
+            show(saved)
             if (isNew) {
                 if (isChecklist && items.isEmpty()) items = listOf(newItem())
                 focusRequest = if (isChecklist) items.first().id else BODY
             }
             lastSaved = content()
             loaded = true
+            launch {
+                // Picks up changes from a sync, unless there is unsaved typing here.
+                repository.externalEdits.collect { changed ->
+                    val latest = if (changed == id) repository.note(id) else null
+                    if (latest != null && content() == lastSaved) {
+                        show(latest)
+                        lastSaved = content()
+                    }
+                }
+            }
+            launch {
+                snapshotFlow { visible && (editing || content() != lastSaved) }.collect(::markBusy)
+            }
             launch {
                 repository.renames.collect { (old, new) ->
                     body = body.renamed(old, new)
@@ -103,6 +116,39 @@ class EditorViewModel(
             snapshotFlow { content() }.debounce(400).collect { save() }
         }
     }
+
+    private fun show(note: Note) {
+        title = note.title
+        linkedTitle = note.title
+        isChecklist = note.isChecklist
+        items = if (isChecklist) Checklist.decode(note.body).map(::newItem) else emptyList()
+        body = if (isChecklist) TextFieldValue() else TextFieldValue(note.body, TextRange(note.body.length))
+    }
+
+    private fun markBusy(busy: Boolean) {
+        if (busy) repository.busyNotes += id else repository.busyNotes -= id
+    }
+
+    /** The screen came into view. */
+    fun onShown() {
+        visible = true
+        if (editing) markBusy(true)
+    }
+
+    /** The screen went out of view: save, and let sync touch the note again. */
+    fun onHidden() {
+        flush()
+        visible = false
+        markBusy(false)
+    }
+
+    // Attachments
+
+    fun attach(kind: MediaKind, extension: String, source: () -> InputStream?, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch { onDone(repository.attach(id, kind, extension, source)) }
+    }
+
+    fun saveDrawing(svg: String, replacing: Attachment?) = repository.saveDrawing(id, svg, replacing)
 
     private fun TextFieldValue.renamed(old: String, new: String): TextFieldValue {
         val text = WikiLinks.rename(this.text, old, new)
@@ -145,11 +191,10 @@ class EditorViewModel(
     }
 
     override fun onCleared() {
+        repository.busyNotes -= id
         if (!loaded) return
         flush(closing = true)
-        if (title.isBlank() && (if (isChecklist) items.all { it.value.text.isBlank() } else body.text.isBlank())) {
-            repository.deleteForever(listOf(id))
-        }
+        repository.discardIfBlank(id)
     }
 
     // Editing
@@ -255,7 +300,7 @@ class EditorViewModel(
             ?.let { WikiLinks.linkAt(it.text, it.selection.end) }
 
     /** Titles that match an unfinished link, best matches first. */
-    fun suggestions(notes: List<NoteWithLabels>, query: String): List<String> {
+    fun suggestions(notes: List<FullNote>, query: String): List<String> {
         val key = WikiLinks.key(query)
         return notes.asSequence().map { it.note }
             .filter { it.id != id && it.trashedAt == null }
